@@ -1,0 +1,572 @@
+-- ============================================================================
+-- CORAL PROTECT // FUNCTIONAL CORE v1.0
+-- BASE: #CASPERLAB // SUCCESSOR BRANCH OF PROJECT PROTECT7 (PP7)
+-- THEME: CORAL RED & OBSIDIAN DARK
+-- ============================================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- ============================================================================
+-- 1. CORE CONFIGURATION & STATE
+-- ============================================================================
+local CONFIG = {
+	Version = "v1.0",
+	Brand = "CORAL PROTECT",
+	SubBrand = "[ FUNCTIONAL CORE v1.0 // BASE: #CASPERLAB // EDITION: CORAL_GUARD ]",
+	SpeedThreshold = 26,
+	AirTimeThreshold = 3.2,
+	MaxStrikes = 3,
+	AutoBlacklistOnMaxStrike = true,
+	Theme = {
+		BgMain = Color3.fromRGB(16, 17, 20),
+		BgHeader = Color3.fromRGB(24, 25, 30),
+		BgCard = Color3.fromRGB(28, 30, 36),
+		CoralPrimary = Color3.fromRGB(225, 65, 75),
+		CoralDark = Color3.fromRGB(150, 38, 46),
+		CoralAccent = Color3.fromRGB(255, 95, 105),
+		TextPrimary = Color3.fromRGB(240, 240, 245),
+		TextMuted = Color3.fromRGB(155, 160, 170),
+		Border = Color3.fromRGB(50, 52, 60),
+		Success = Color3.fromRGB(65, 200, 120),
+		Warning = Color3.fromRGB(245, 175, 55),
+	}
+}
+
+local STATE = {
+	UiVisible = true,
+	ActiveTab = "PROTECTOR",
+	SelectedTarget = nil,
+	AntiSitFreeze = true,
+	AutoDetector = true,
+	Spectating = false,
+	AngelHaloEsp = true,
+	SafeCFrame = nil,
+	ProtectedAngels = {}, -- [UserId] = Name
+	Blacklist = {},       -- [UserId] = { Name = string, Reason = string }
+	Tracker = {},         -- [UserId] = { LastPos, AirTime, Strikes, LastAlert }
+	EspObjects = {}
+}
+
+-- ============================================================================
+-- 2. GUI INITIALIZATION (SAFE PARENTING)
+-- ============================================================================
+local parentGui = gethui and gethui() or CoreGui
+if parentGui:FindFirstChild("CoralProtectUI") then
+	parentGui.CoralProtectUI:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "CoralProtectUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = parentGui
+
+local function addCorner(inst, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 6)
+	c.Parent = inst
+	return c
+end
+
+local function addStroke(inst, color, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color or CONFIG.Theme.Border
+	s.Thickness = thickness or 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = inst
+	return s
+end
+
+-- ============================================================================
+-- 3. FLOATING TOGGLE BUTTON ([C--P]) - NON-OVERLAPPING TOP-RIGHT
+-- ============================================================================
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Name = "CoralToggle"
+ToggleBtn.Size = UDim2.new(0, 78, 0, 30)
+ToggleBtn.Position = UDim2.new(1, -92, 0, 10)
+ToggleBtn.BackgroundColor3 = CONFIG.Theme.BgMain
+ToggleBtn.TextColor3 = CONFIG.Theme.CoralAccent
+ToggleBtn.Font = Enum.Font.Code
+ToggleBtn.TextSize = 13
+ToggleBtn.Text = "[ C--P ]"
+ToggleBtn.AutoButtonColor = true
+ToggleBtn.Parent = ScreenGui
+addCorner(ToggleBtn, 5)
+addStroke(ToggleBtn, CONFIG.Theme.CoralPrimary, 1.5)
+
+-- ============================================================================
+-- 4. NOTIFICATION STACK (BOTTOM-RIGHT CORAL ALERTS)
+-- ============================================================================
+local AlertContainer = Instance.new("Frame")
+AlertContainer.Name = "AlertContainer"
+AlertContainer.Size = UDim2.new(0, 290, 0, 260)
+AlertContainer.Position = UDim2.new(1, -302, 1, -275)
+AlertContainer.BackgroundTransparency = 1
+AlertContainer.Parent = ScreenGui
+
+local AlertLayout = Instance.new("UIListLayout")
+AlertLayout.SortOrder = Enum.SortOrder.LayoutOrder
+AlertLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+AlertLayout.Padding = UDim.new(0, 6)
+AlertLayout.Parent = AlertContainer
+
+local function pushCoralAlert(title, subtitle, accentColor)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 50)
+	card.BackgroundColor3 = CONFIG.Theme.BgMain
+	card.BackgroundTransparency = 0.08
+	card.Parent = AlertContainer
+	addCorner(card, 5)
+	addStroke(card, accentColor or CONFIG.Theme.CoralPrimary, 1.4)
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(0, 4, 1, 0)
+	bar.BackgroundColor3 = accentColor or CONFIG.Theme.CoralPrimary
+	bar.BorderSizePixel = 0
+	bar.Parent = card
+
+	local lblTitle = Instance.new("TextLabel")
+	lblTitle.Size = UDim2.new(1, -16, 0, 22)
+	lblTitle.Position = UDim2.new(0, 12, 0, 4)
+	lblTitle.BackgroundTransparency = 1
+	lblTitle.TextXAlignment = Enum.TextXAlignment.Left
+	lblTitle.Font = Enum.Font.Code
+	lblTitle.TextSize = 13
+	lblTitle.TextColor3 = CONFIG.Theme.TextPrimary
+	lblTitle.Text = title
+	lblTitle.Parent = card
+
+	local lblSub = Instance.new("TextLabel")
+	lblSub.Size = UDim2.new(1, -16, 0, 18)
+	lblSub.Position = UDim2.new(0, 12, 0, 26)
+	lblSub.BackgroundTransparency = 1
+	lblSub.TextXAlignment = Enum.TextXAlignment.Left
+	lblSub.Font = Enum.Font.Code
+	lblSub.TextSize = 11
+	lblSub.TextColor3 = accentColor or CONFIG.Theme.CoralAccent
+	lblSub.Text = subtitle
+	lblSub.Parent = card
+
+	task.delay(4.5, function()
+		if card and card.Parent then
+			TweenService:Create(card, TweenInfo.new(0.3), {BackgroundTransparency = 1}):Play()
+			task.wait(0.32)
+			card:Destroy()
+		end
+	end)
+end
+
+-- ============================================================================
+-- 5. MAIN WINDOW FRAME (CORAL RED & OBSIDIAN DARK)
+-- ============================================================================
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 560, 0, 360)
+MainFrame.Position = UDim2.new(0.5, -280, 0.5, -180)
+MainFrame.BackgroundColor3 = CONFIG.Theme.BgMain
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+addCorner(MainFrame, 6)
+addStroke(MainFrame, CONFIG.Theme.Border, 1.5)
+
+-- Header
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 52)
+Header.BackgroundColor3 = CONFIG.Theme.BgHeader
+Header.BorderSizePixel = 0
+Header.Parent = MainFrame
+addCorner(Header, 6)
+
+local TitleLbl = Instance.new("TextLabel")
+TitleLbl.Size = UDim2.new(1, -24, 0, 24)
+TitleLbl.Position = UDim2.new(0, 14, 0, 6)
+TitleLbl.BackgroundTransparency = 1
+TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+TitleLbl.Font = Enum.Font.Code
+TitleLbl.TextSize = 15
+TitleLbl.TextColor3 = CONFIG.Theme.TextPrimary
+TitleLbl.Text = "CORAL PROTECT // DEFENSE & GUARDIAN SYSTEM"
+TitleLbl.Parent = Header
+
+local SubLbl = Instance.new("TextLabel")
+SubLbl.Size = UDim2.new(1, -24, 0, 16)
+SubLbl.Position = UDim2.new(0, 14, 0, 30)
+SubLbl.BackgroundTransparency = 1
+SubLbl.TextXAlignment = Enum.TextXAlignment.Left
+SubLbl.Font = Enum.Font.Code
+SubLbl.TextSize = 11
+SubLbl.TextColor3 = CONFIG.Theme.CoralAccent
+SubLbl.Text = CONFIG.SubBrand
+SubLbl.Parent = Header
+
+-- Tab Bar (4 Clean Tabs, Zero Overlap)
+local TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(1, -24, 0, 30)
+TabBar.Position = UDim2.new(0, 12, 0, 58)
+TabBar.BackgroundColor3 = CONFIG.Theme.BgHeader
+TabBar.BorderSizePixel = 0
+TabBar.Parent = MainFrame
+addCorner(TabBar, 4)
+
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.FillDirection = Enum.FillDirection.Horizontal
+TabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+TabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+TabLayout.Parent = TabBar
+
+local PagesContainer = Instance.new("Frame")
+PagesContainer.Size = UDim2.new(1, -24, 1, -124)
+PagesContainer.Position = UDim2.new(0, 12, 0, 94)
+PagesContainer.BackgroundTransparency = 1
+PagesContainer.Parent = MainFrame
+
+-- Footer Bar
+local Footer = Instance.new("TextLabel")
+Footer.Size = UDim2.new(1, -24, 0, 20)
+Footer.Position = UDim2.new(0, 12, 1, -24)
+Footer.BackgroundTransparency = 1
+Footer.TextXAlignment = Enum.TextXAlignment.Left
+Footer.Font = Enum.Font.Code
+Footer.TextSize = 11
+Footer.TextColor3 = CONFIG.Theme.TextMuted
+Footer.Text = "[TAP] TOGGLE / CYCLE   [C--P] HIDE / SHOW   #CASPERLAB CORAL_GUARD"
+Footer.Parent = MainFrame
+
+-- ============================================================================
+-- 6. UI BUILDER HELPERS
+-- ============================================================================
+local TabButtons = {}
+local TabPages = {}
+
+local function switchTab(tabName)
+	STATE.ActiveTab = tabName
+	for name, btn in pairs(TabButtons) do
+		local active = (name == tabName)
+		btn.BackgroundColor3 = active and CONFIG.Theme.CoralPrimary or CONFIG.Theme.BgHeader
+		btn.TextColor3 = active and CONFIG.Theme.TextPrimary or CONFIG.Theme.TextMuted
+	end
+	for name, page in pairs(TabPages) do
+		page.Visible = (name == tabName)
+	end
+end
+
+local function createTab(name, order)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.25, 0, 1, 0)
+	btn.BackgroundColor3 = CONFIG.Theme.BgHeader
+	btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.Code
+	btn.TextSize = 12
+	btn.TextColor3 = CONFIG.Theme.TextMuted
+	btn.Text = name
+	btn.LayoutOrder = order
+	btn.Parent = TabBar
+
+	local page = Instance.new("ScrollingFrame")
+	page.Size = UDim2.new(1, 0, 1, 0)
+	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+	page.ScrollBarThickness = 3
+	page.ScrollBarImageColor3 = CONFIG.Theme.CoralPrimary
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.Visible = false
+	page.Parent = PagesContainer
+
+	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 7)
+	layout.Parent = page
+
+	btn.MouseButton1Click:Connect(function()
+		switchTab(name)
+	end)
+
+	TabButtons[name] = btn
+	TabPages[name] = page
+	return page
+end
+
+local function createRowButton(parent, leftText, rightText, isCoralFill, callback)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 34)
+	btn.BackgroundColor3 = isCoralFill and CONFIG.Theme.CoralPrimary or CONFIG.Theme.BgCard
+	btn.BorderSizePixel = 0
+	btn.Text = ""
+	btn.AutoButtonColor = true
+	btn.Parent = parent
+	addCorner(btn, 4)
+	if not isCoralFill then
+		addStroke(btn, CONFIG.Theme.Border, 1)
+	end
+
+	local lblLeft = Instance.new("TextLabel")
+	lblLeft.Size = UDim2.new(0.62, -12, 1, 0)
+	lblLeft.Position = UDim2.new(0, 12, 0, 0)
+	lblLeft.BackgroundTransparency = 1
+	lblLeft.TextXAlignment = Enum.TextXAlignment.Left
+	lblLeft.Font = Enum.Font.Code
+	lblLeft.TextSize = 12
+	lblLeft.TextColor3 = CONFIG.Theme.TextPrimary
+	lblLeft.Text = leftText
+	lblLeft.Parent = btn
+
+	local lblRight = Instance.new("TextLabel")
+	lblRight.Size = UDim2.new(0.38, -12, 1, 0)
+	lblRight.Position = UDim2.new(0.62, 0, 0, 0)
+	lblRight.BackgroundTransparency = 1
+	lblRight.TextXAlignment = Enum.TextXAlignment.Right
+	lblRight.Font = Enum.Font.Code
+	lblRight.TextSize = 12
+	lblRight.TextColor3 = isCoralFill and CONFIG.Theme.TextPrimary or CONFIG.Theme.CoralAccent
+	lblRight.Text = rightText
+	lblRight.Parent = btn
+
+	btn.MouseButton1Click:Connect(function()
+		if callback then callback(lblLeft, lblRight, btn) end
+	end)
+
+	return btn, lblLeft, lblRight
+end
+
+-- ============================================================================
+-- 7. TARGET SELECTION LOGIC
+-- ============================================================================
+local function getOtherPlayers()
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer then
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
+local function cycleTarget()
+	local others = getOtherPlayers()
+	if #others == 0 then
+		STATE.SelectedTarget = nil
+		return "NONE"
+	end
+	if not STATE.SelectedTarget then
+		STATE.SelectedTarget = others[1]
+		return STATE.SelectedTarget.Name
+	end
+	for i, p in ipairs(others) do
+		if p == STATE.SelectedTarget then
+			STATE.SelectedTarget = others[(i % #others) + 1]
+			return STATE.SelectedTarget.Name
+		end
+	end
+	STATE.SelectedTarget = others[1]
+	return STATE.SelectedTarget.Name
+end
+
+-- ============================================================================
+-- 8. TAB 1: PROTECTOR (DEFENSE, TP, ANTI-SIT, SAFE POINT)
+-- ============================================================================
+local PageProtector = createTab("PROTECTOR", 1)
+
+createRowButton(PageProtector, "ANTI-SIT & ANTI-FREEZE", "[ ON ]", false, function(_, r)
+	STATE.AntiSitFreeze = not STATE.AntiSitFreeze
+	r.Text = STATE.AntiSitFreeze and "[ ON ]" or "[ OFF ]"
+	r.TextColor3 = STATE.AntiSitFreeze and CONFIG.Theme.Success or CONFIG.Theme.TextMuted
+end)
+
+local _, _, TargetLabelProt = createRowButton(PageProtector, "TARGET PLAYER", "< CLICK TO SELECT >", false, function(_, r)
+	r.Text = "< " .. cycleTarget() .. " >"
+end)
+
+createRowButton(PageProtector, "TP TO TARGET", "< EXECUTE >", true, function()
+	local t = STATE.SelectedTarget
+	local myHrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	local tHrp = t and t.Character and t.Character:FindFirstChild("HumanoidRootPart")
+	if myHrp and tHrp then
+		myHrp.CFrame = tHrp.CFrame * CFrame.new(0, 0, 3)
+		pushCoralAlert("CORAL // TELEPORT", "Berhasil TP ke " .. t.Name, CONFIG.Theme.CoralAccent)
+	end
+end)
+
+createRowButton(PageProtector, "SPECTATE TARGET", "[ OFF ]", false, function(_, r)
+	STATE.Spectating = not STATE.Spectating
+	if STATE.Spectating and STATE.SelectedTarget and STATE.SelectedTarget.Character then
+		local hum = STATE.SelectedTarget.Character:FindFirstChildOfClass("Humanoid")
+		if hum then
+			Camera.CameraSubject = hum
+			r.Text = "[ ON ]"
+			r.TextColor3 = CONFIG.Theme.Success
+			return
+		end
+	end
+	STATE.Spectating = false
+	if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
+		Camera.CameraSubject = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+	end
+	r.Text = "[ OFF ]"
+	r.TextColor3 = CONFIG.Theme.TextMuted
+end)
+
+createRowButton(PageProtector, "SET & TP TITIK AMAN", "< SAVE / GO >", false, function()
+	local myHrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if not myHrp then return end
+	if not STATE.SafeCFrame then
+		STATE.SafeCFrame = myHrp.CFrame
+		pushCoralAlert("CORAL // SAFEPOINT", "Titik aman tersimpan! Klik lagi untuk TP.", CONFIG.Theme.Success)
+	else
+		myHrp.CFrame = STATE.SafeCFrame
+		pushCoralAlert("CORAL // SAFEPOINT", "Kembali ke titik aman!", CONFIG.Theme.CoralAccent)
+	end
+end)
+
+-- ============================================================================
+-- 9. TAB 2: ANGEL GUARD (PROTECTED FRIENDS + CORAL HALO ESP)
+-- ============================================================================
+local PageAngel = createTab("ANGEL GUARD", 2)
+
+local AngelDbFrame = Instance.new("Frame")
+AngelDbFrame.Size = UDim2.new(1, 0, 0, 110)
+AngelDbFrame.BackgroundColor3 = CONFIG.Theme.BgHeader
+AngelDbFrame.Parent = PageAngel
+addCorner(AngelDbFrame, 4)
+addStroke(AngelDbFrame, CONFIG.Theme.Border, 1)
+
+local AngelDbLayout = Instance.new("UIListLayout")
+AngelDbLayout.Padding = UDim.new(0, 4)
+AngelDbLayout.Parent = AngelDbFrame
+
+local function refreshAngelList()
+	for _, child in ipairs(AngelDbFrame:GetChildren()) do
+		if child:IsA("Frame") then child:Destroy() end
+	end
+	for uid, uname in pairs(STATE.ProtectedAngels) do
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -8, 0, 26)
+		row.BackgroundColor3 = CONFIG.Theme.BgCard
+		row.Parent = AngelDbFrame
+		addCorner(row, 3)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.65, 0, 1, 0)
+		lbl.Position = UDim2.new(0, 8, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Font = Enum.Font.Code
+		lbl.TextSize = 11
+		lbl.TextColor3 = CONFIG.Theme.TextPrimary
+		lbl.Text = uname .. " (" .. tostring(uid) .. ")"
+		lbl.Parent = row
+
+		local remBtn = Instance.new("TextButton")
+		remBtn.Size = UDim2.new(0, 74, 0, 20)
+		remBtn.Position = UDim2.new(1, -80, 0.5, -10)
+		remBtn.BackgroundColor3 = CONFIG.Theme.CoralDark
+		remBtn.Font = Enum.Font.Code
+		remBtn.TextSize = 11
+		remBtn.TextColor3 = CONFIG.Theme.TextPrimary
+		remBtn.Text = "[ REMOVE ]"
+		remBtn.Parent = row
+		addCorner(remBtn, 3)
+
+		remBtn.MouseButton1Click:Connect(function()
+			STATE.ProtectedAngels[uid] = nil
+			refreshAngelList()
+		end)
+	end
+end
+
+createRowButton(PageAngel, "ADD TARGET TO ANGEL GUARD", "< EXECUTE >", true, function()
+	local t = STATE.SelectedTarget
+	if t then
+		STATE.ProtectedAngels[t.UserId] = t.Name
+		refreshAngelList()
+		pushCoralAlert("CORAL // ANGEL GUARD", t.Name .. " dilindungi!", CONFIG.Theme.Success)
+	end
+end)
+
+createRowButton(PageAngel, "CORAL HALO / ESP MARKER", "[ ON ]", false, function(_, r)
+	STATE.AngelHaloEsp = not STATE.AngelHaloEsp
+	r.Text = STATE.AngelHaloEsp and "[ ON ]" or "[ OFF ]"
+	r.TextColor3 = STATE.AngelHaloEsp and CONFIG.Theme.Success or CONFIG.Theme.TextMuted
+end)
+
+-- ============================================================================
+-- 10. TAB 3: DETECTOR (AUTO SPEED / FLY / NOCLIP MONITOR)
+-- ============================================================================
+local PageDetector = createTab("DETECTOR", 3)
+
+createRowButton(PageDetector, "AUTO SCRIPTER DETECTOR", "[ ON ]", false, function(_, r)
+	STATE.AutoDetector = not STATE.AutoDetector
+	r.Text = STATE.AutoDetector and "[ ON ]" or "[ OFF ]"
+	r.TextColor3 = STATE.AutoDetector and CONFIG.Theme.Success or CONFIG.Theme.TextMuted
+end)
+
+createRowButton(PageDetector, "AUTO-BLACKLIST ON 3 STRIKES", "[ ON ]", false, function(_, r)
+	CONFIG.AutoBlacklistOnMaxStrike = not CONFIG.AutoBlacklistOnMaxStrike
+	r.Text = CONFIG.AutoBlacklistOnMaxStrike and "[ ON ]" or "[ OFF ]"
+	r.TextColor3 = CONFIG.AutoBlacklistOnMaxStrike and CONFIG.Theme.Success or CONFIG.Theme.TextMuted
+end)
+
+createRowButton(PageDetector, "RESET ALL STRIKE COUNTERS", "< CLEAR >", true, function()
+	for _, data in pairs(STATE.Tracker) do
+		data.Strikes = 0
+		data.AirTime = 0
+	end
+	pushCoralAlert("CORAL // DETECTOR", "Semua counter strike berhasil di-reset.", CONFIG.Theme.CoralAccent)
+end)
+
+-- ============================================================================
+-- 11. TAB 4: BLACKLIST (SAVED BLACKLIST DATABASE)
+-- ============================================================================
+local PageBlacklist = createTab("BLACKLIST", 4)
+
+local BlacklistDbFrame = Instance.new("Frame")
+BlacklistDbFrame.Size = UDim2.new(1, 0, 0, 140)
+BlacklistDbFrame.BackgroundColor3 = CONFIG.Theme.BgHeader
+BlacklistDbFrame.Parent = PageBlacklist
+addCorner(BlacklistDbFrame, 4)
+addStroke(BlacklistDbFrame, CONFIG.Theme.Border, 1)
+
+local BlacklistLayout = Instance.new("UIListLayout")
+BlacklistLayout.Padding = UDim.new(0, 4)
+BlacklistLayout.Parent = BlacklistDbFrame
+
+local function refreshBlacklist()
+	for _, child in ipairs(BlacklistDbFrame:GetChildren()) do
+		if child:IsA("Frame") then child:Destroy() end
+	end
+	for uid, info in pairs(STATE.Blacklist) do
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -8, 0, 26)
+		row.BackgroundColor3 = CONFIG.Theme.BgCard
+		row.Parent = BlacklistDbFrame
+		addCorner(row, 3)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.7, 0, 1, 0)
+		lbl.Position = UDim2.new(0, 8, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Font = Enum.Font.Code
+		lbl.TextSize = 11
+		lbl.TextColor3 = CONFIG.Theme.CoralAccent
+		lbl.Text = info.Name .. " // " .. info.Reason
+		lbl.Parent = row
+
+		local remBtn = Instance.new("TextButton")
+		remBtn.Size = UDim2.new(0, 74, 0, 20)
+		remBtn.Position = UDim2.new(1, -80, 0.5, -10)
+		remBtn.BackgroundColor3 = CONFIG.Theme.CoralDark
+		remBtn.Font = Enum.Font.Code
+		remBtn.TextSize = 11
+		remBtn.TextColor3 = CONFIG.Theme.TextPrimary
+		remBtn.Text = "[ REMOVE ]"
+		remB
